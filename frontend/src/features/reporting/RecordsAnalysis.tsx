@@ -9,6 +9,7 @@ import { operationalDate } from '../../utils/decimal'
 import type { Filters, SummaryPage, Details, Options, Row, ReportView } from './types'
 import { workflows } from './types'
 import { DetailTable, TotalsTable } from './ReportTables'
+import { ElectricalStats } from './ElectricalStats'
 function initial(configuration?: Configuration): Filters {
   const today = operationalDate()
   const month = Number(today.slice(5, 7)), year = Number(today.slice(0, 4))
@@ -43,7 +44,7 @@ export function RecordsAnalysis({onOpen,view,onViewChange,refreshToken}:{refresh
   useEffect(() => {
     if (!defaults) return
     let cancelled = false
-    Promise.all([request<SummaryPage>('/api/admin/reports/summary?'+query(applied)+`&page=${mode==='summary'?page:0}&size=${mode==='electrical-testing'?50:size}`), request<Details>('/api/admin/reports/records?'+query(applied)+`&page=${page}&size=${size}`)])
+    Promise.all([request<SummaryPage>('/api/admin/reports/summary?'+query(applied)+`&page=${mode==='summary'?page:0}&size=${size}`), request<Details>('/api/admin/reports/records?'+query(applied)+`&page=${page}&size=${size}`)])
       .then(([summary, details]) => { if (!cancelled) { setResult({key, summary, details}); const actual=mode==='summary'?summary.page:details.page;if(actual!==page)onViewChange(v=>({...v,page:actual}));setError('') } })
       .catch(e => { if (!cancelled) setError(errorMessage(e)) })
     return () => { cancelled = true }
@@ -79,8 +80,10 @@ export function RecordsAnalysis({onOpen,view,onViewChange,refreshToken}:{refresh
     </div><div className="actions"><button type="submit">Apply report filters</button><button type="button" className="secondary" onClick={() => {setPeriodName('custom'); setDraft(initial(defaults))}}>Reset filters</button></div></form>
     {error && <p className="notice error" role="alert">{error}</p>}
     <div className="panel report-section"><p><strong>Applied period:</strong> {applied.from} to {applied.to} (Australia/Hobart)</p><p className="hint">Material filters show matching breakdown rows only. Record rows hold net/estimated weight; material and direction rows must not be added to their parent again. Sales references use the reporting month, including each month touched by this period; missing values are not zero.</p>
-      <div className="actions"><label>Report view<select value={mode} onChange={e => {setMode(e.target.value);setPage(0)}}><option value="summary">Summary</option><option value="details">Detailed records</option><option value="electrical-testing" disabled={applied.workflow !== 'ELECTRICAL_TESTING'}>Electrical Testing KPI and references</option></select></label><label>Weight display<select value={tonnes ? 't' : 'kg'} onChange={e => setTonnes(e.target.value === 't')}><option value="kg">kg</option><option value="t">tonnes (summary)</option></select></label><button className="secondary" disabled={dirty || loading || exporting} onClick={() => exportFile('csv')}>Export CSV</button><button className="secondary" disabled={dirty || loading || exporting} onClick={() => exportFile('xlsx')}>Export Excel</button></div>
+      <div className="actions"><label>Report view<select value={mode} onChange={e => {setMode(e.target.value);setPage(0)}}><option value="summary">Summary</option><option value="details">Detailed records</option></select></label><label>Weight display<select value={tonnes ? 't' : 'kg'} onChange={e => setTonnes(e.target.value === 't')}><option value="kg">kg</option><option value="t">tonnes (summary)</option></select></label><button className="secondary" disabled={dirty || loading || exporting} onClick={() => exportFile('csv')}>Export CSV</button><button className="secondary" disabled={dirty || loading || exporting} onClick={() => exportFile('xlsx')}>Export Excel</button></div>
       {dirty && <p role="status">Filters changed. Apply report filters before exporting.</p>}
-      {loading ? !error && <p role="status">Loading report...</p> : result && <>{mode === 'summary' ? <><TotalsTable totals={result.summary.totals} tonnes={tonnes} emptyMessage="No records for this period."/>{result.summary.totalItems>0&&<Pagination label="Report summary" page={page} size={size} totalItems={result.summary.totalItems} busy={loading} onPage={setPage} onSize={size=>{setSize(size);setPage(0)}}/>}</> : <>{mode === 'electrical-testing' && <TotalsTable totals={result.summary.totals}/>}<DetailTable rows={result.details.rows} onOpen={onOpen}/><Pagination label="Report details" page={page} size={size} totalItems={result.details.totalRows} busy={loading} onPage={setPage} onSize={size=>{setSize(size);setPage(0)}}/></>}<p className="hint">Generated {new Date(result.summary.generatedAt).toLocaleString('en-AU', {timeZone: 'Australia/Hobart'})}. Exports include all matching rows, not just this page, and use kg.</p></>}
-    </div></section>
+      {loading ? !error && <p role="status">Loading report...</p> : result && <>{mode === 'summary' ? <><TotalsTable totals={result.summary.totals} tonnes={tonnes} emptyMessage="No records for this period."/>{result.summary.totalItems>0&&<Pagination label="Report summary" page={page} size={size} totalItems={result.summary.totalItems} busy={loading} onPage={setPage} onSize={size=>{setSize(size);setPage(0)}}/>}</> : <><DetailTable rows={result.details.rows} onOpen={onOpen}/><Pagination label="Report details" page={page} size={size} totalItems={result.details.totalRows} busy={loading} onPage={setPage} onSize={size=>{setSize(size);setPage(0)}}/></>}<p className="hint">Generated {new Date(result.summary.generatedAt).toLocaleString('en-AU', {timeZone: 'Australia/Hobart'})}. Exports include all matching rows, not just this page, and use kg.</p></>}
+    </div>
+    <ElectricalStats/>
+  </section>
 }

@@ -124,6 +124,9 @@ footer { color: #6b7a6c; font-size: .75rem; padding: 2rem 0; }
 .workflow-navigation { border-top: 1px solid #dce3d9; gap: .3rem 1rem; }
 .workflow-navigation .nav-item { padding: .6rem .2rem; font-size: .88rem; }
 .report-section { margin-top: 1.2rem; }
+.electrical-stats-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .8rem 1rem; }
+.electrical-stats-controls label { flex: 0 1 11rem; min-width: 0; }
+.electrical-stats-controls button { min-height: 46px; }
 .metric-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .metric-grid strong { font-size: 2.1rem; }
 .report-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 1rem; }

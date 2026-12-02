@@ -2079,11 +2079,93 @@ try {
     assert.equal(await evaluate("document.querySelectorAll('[data-records-view=analysis] tbody tr').length"),Math.min(10,expected.totalRows))
     if(expected.totalRows)assert.equal(await evaluate(`[...document.querySelectorAll('[data-records-view=analysis] tbody tr')].every(row=>row.cells[3].textContent.includes(${JSON.stringify(direction)}))`),true)
   }
-  await fill('Report workflow','ELECTRICAL_TESTING');await fill('Electrical Testing category',String(dashCategory));await click('Apply report filters');await fill('Report view','electrical-testing');await enabled('Export CSV')
+  await fill('Report workflow','ELECTRICAL_TESTING');await fill('Electrical Testing category',String(dashCategory));await click('Apply report filters');await fill('Report view','details');await enabled('Export CSV')
   await hasText('sold last month')
   assert.equal(await evaluate("[...document.querySelectorAll('[data-records-view=analysis] tbody tr')].some(row=>row.cells[2]?.textContent.includes('reference')&&row.cells[5]?.textContent==='50'&&!row.querySelector('button'))"),true)
   await fill('Report workflow','PICKUP');await fill('From date','2004-02-01');await fill('To date','2004-02-29');await fill('Pickup location contains','Warehouse');await click('Apply report filters');await fill('Report view','summary');await enabled('Export CSV')
-  console.log('PASS: Embedded analysis daily/weekly/monthly/financial/custom periods, material-only rows, independent Salvage Up/Down filters, Electrical Testing category/KPI mode and separate read-only sales references.')
+  console.log('PASS: Embedded analysis periods, material-only rows, Salvage direction filters, Electrical Testing category and read-only sales references.')
+  assert.deepEqual(await evaluate(`(() => {
+    const label = [...document.querySelectorAll('label')].find(l => l.textContent.startsWith('Report view'));
+    return Array.from(label.querySelector('select').options, option => option.textContent);
+  })()`), ['Summary', 'Detailed records'])
+  await hasText('Electrical Stats')
+  const statsSection = '[aria-labelledby=electrical-stats-heading]'
+  async function checkElectricalStatsLayout(mode, value) {
+    const height = await evaluate('innerHeight')
+    const previousWidth = await evaluate('innerWidth')
+    for (const width of [1280, 1024, 768]) {
+      await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false})
+      const layout = await evaluate(`(() => {
+        const section = document.querySelector(${JSON.stringify(statsSection)});
+        section.scrollIntoView({block:'center'});
+        const row = section.querySelector('.electrical-stats-controls');
+        const [select, input, button] = row.querySelectorAll('select,input,button');
+        const controls = [select, input, button].map(control => control.getBoundingClientRect());
+        return {
+          value: input.value,
+          floatingValue: section.innerText.includes(input.value),
+          labelsAligned: select.parentElement.getBoundingClientRect().top === input.parentElement.getBoundingClientRect().top,
+          bottomsAligned: controls.every(control => Math.abs(control.bottom - controls[0].bottom) <= 1),
+          fits: row.scrollWidth <= row.clientWidth && document.documentElement.scrollWidth <= innerWidth
+        };
+      })()`)
+      assert.deepEqual(layout, {value, floatingValue:false, labelsAligned:true, bottomsAligned:true, fits:true}, mode+' at '+width)
+      await screenshot('electrical-stats-'+mode+'-'+width)
+    }
+    await cdp('Emulation.setDeviceMetricsOverride',{width:previousWidth,height,deviceScaleFactor:1,mobile:false})
+  }
+  await fill('Period type','CALENDAR_YEAR')
+  await fill('Year','2004',statsSection)
+  await checkElectricalStatsLayout('calendar', '2004')
+  await evaluate(`(() => {
+    const original = window.fetch;
+    window.electricalRequests = [];
+    window.fetch = async (...args) => {
+      const url = String(args[0]);
+      if (!url.startsWith('/api/admin/reports/electrical-stats?')) return original(...args);
+      const request = {url};
+      window.electricalRequests.push(request);
+      await new Promise(resolve => { window.releaseElectrical = resolve; });
+      if (window.electricalRequests.length === 3) {
+        return Response.json({detail:'Electrical Stats test failure'}, {status:503});
+      }
+      const response = await original(...args);
+      request.status = response.status;
+      request.filename = response.headers.get('Content-Disposition');
+      return response;
+    };
+    window.restoreElectricalFetch = () => { window.fetch = original; };
+  })()`)
+  await click('Download Electrical Stats')
+  await hasText('Downloading Electrical Stats')
+  assert.equal(await evaluate("document.querySelector('[aria-labelledby=electrical-stats-heading] button').disabled"),true)
+  await evaluate("document.querySelector('[aria-labelledby=electrical-stats-heading] button').click()")
+  assert.equal(await evaluate('window.electricalRequests.length'),1)
+  await evaluate('window.releaseElectrical()')
+  await enabled('Download Electrical Stats')
+  await fill('Period type','FINANCIAL_YEAR')
+  await fill('Financial year','2003-04',statsSection)
+  await checkElectricalStatsLayout('financial', '2003-04')
+  await fill('Financial year','2003-05',statsSection)
+  await click('Download Electrical Stats')
+  await hasText('Enter a financial year in YYYY-YY format')
+  assert.equal(await evaluate('window.electricalRequests.length'),1)
+  await fill('Financial year','2003-04',statsSection)
+  await click('Download Electrical Stats')
+  await hasText('Downloading Electrical Stats')
+  await evaluate('window.releaseElectrical()')
+  await enabled('Download Electrical Stats')
+  assert.deepEqual(await evaluate('window.electricalRequests'), [
+    {url:'/api/admin/reports/electrical-stats?periodType=CALENDAR_YEAR&year=2004', status:200, filename:'attachment; filename="RWC-Electrical-Stats-2004.xlsx"'},
+    {url:'/api/admin/reports/electrical-stats?periodType=FINANCIAL_YEAR&year=2003', status:200, filename:'attachment; filename="RWC-Electrical-Stats-2003-04.xlsx"'},
+  ])
+  await click('Download Electrical Stats')
+  await hasText('Downloading Electrical Stats')
+  await evaluate('window.releaseElectrical()')
+  await hasText('Electrical Stats test failure')
+  await enabled('Download Electrical Stats')
+  await evaluate('window.restoreElectricalFetch()')
+  console.log('PASS: Electrical Stats aligned controls, screenshots and overflow at 1280/1024/768, period validation, downloads, loading and error recovery.')
   await evaluate(`(() => {
     window.reportDownloads=[];
     const original=window.fetch;

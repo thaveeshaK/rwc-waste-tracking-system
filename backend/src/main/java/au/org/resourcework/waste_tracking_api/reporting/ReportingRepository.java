@@ -14,6 +14,35 @@ public class ReportingRepository {
     private final NamedParameterJdbcTemplate jdbc;
     public ReportingRepository(NamedParameterJdbcTemplate jdbc) { this.jdbc = jdbc; }
 
+    record ElectricalMonth(YearMonth month, long crates, long pallets, long whitegoodsCount, BigDecimal whitegoodsKg) {}
+
+    List<ElectricalMonth> electricalMonths(LocalDate start, LocalDate end) {
+        // OTHER is excluded from all electrical counts. Whitegoods values are saved snapshots.
+        return jdbc.query("""
+            select reporting_month, sum(crates) crates, sum(pallets) pallets,
+                   sum(whitegoods_count) whitegoods_count, sum(whitegoods_kg) whitegoods_kg
+            from (
+                select date_trunc('month', record_date::timestamp)::date as reporting_month,
+                       count(*) filter (where summary_group_snapshot = 'CRATE') crates,
+                       count(*) filter (where summary_group_snapshot = 'PALLET') pallets,
+                       0 whitegoods_count, 0 whitegoods_kg
+                from electrical_crate_pallet_record
+                where record_date >= :start and record_date < :end and deleted_at is null
+                  and status = 'COMPLETED' and summary_group_snapshot in ('CRATE', 'PALLET')
+                group by 1
+                union all
+                select date_trunc('month', record_date::timestamp)::date, 0, 0,
+                       sum(whitegoods_count), sum(estimated_weight)
+                from whitegoods_record
+                where record_date >= :start and record_date < :end and deleted_at is null
+                group by 1
+            ) monthly
+            group by reporting_month
+            """, Map.of("start", start, "end", end), (r, n) -> new ElectricalMonth(
+                YearMonth.from(r.getObject("reporting_month", LocalDate.class)), r.getLong("crates"), r.getLong("pallets"),
+                r.getLong("whitegoods_count"), r.getBigDecimal("whitegoods_kg")));
+    }
+
     // These sources are fixed application SQL, never request-supplied table or column names.
     private static String source(String table, String workflow, String kind, String joins,
             String container, String location, String crew, String direction, String categoryId,
